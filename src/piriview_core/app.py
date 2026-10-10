@@ -18,6 +18,71 @@ from piriview_core.navigation import NavigationService
 from piriview_core.window_level import apply_window_level
 
 
+class ImageLabel(QLabel):
+    """Image display label with Window/Level mouse interaction."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.window_level_callback = None
+        self._window_level_dragging = False
+        self._last_mouse_position = None
+
+    def mousePressEvent(self, event):
+        """Begin Window/Level adjustment with the right mouse button."""
+
+        if event.button() == Qt.MouseButton.RightButton:
+            self._window_level_dragging = True
+            self._last_mouse_position = event.position()
+            event.accept()
+            return
+
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        """Adjust Window/Level while right-dragging."""
+
+        if (
+            self._window_level_dragging
+            and self._last_mouse_position is not None
+            and event.buttons() & Qt.MouseButton.RightButton
+        ):
+            current_position = event.position()
+
+            delta_x = (
+                current_position.x()
+                - self._last_mouse_position.x()
+            )
+            delta_y = (
+                current_position.y()
+                - self._last_mouse_position.y()
+            )
+
+            self._last_mouse_position = current_position
+
+            if self.window_level_callback is not None:
+                self.window_level_callback(
+                    delta_x,
+                    delta_y,
+                )
+
+            event.accept()
+            return
+
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        """Finish Window/Level adjustment."""
+
+        if event.button() == Qt.MouseButton.RightButton:
+            self._window_level_dragging = False
+            self._last_mouse_position = None
+            event.accept()
+            return
+
+        super().mouseReleaseEvent(event)
+
+
 class MainWindow(QMainWindow):
     """Main PiriView Core application window."""
 
@@ -34,11 +99,18 @@ class MainWindow(QMainWindow):
         self.window_center = None
         self.window_width = None
 
-        self.image_label = QLabel("No study loaded")
-        self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.image_label = ImageLabel()
+        self.image_label.setText("No study loaded")
+        self.image_label.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
         self.image_label.setStyleSheet(
             "background-color: black; color: white;"
         )
+        self.image_label.window_level_callback = (
+            self.adjust_window_level
+        )
+
         self.setCentralWidget(self.image_label)
 
         self._create_menu()
@@ -48,9 +120,14 @@ class MainWindow(QMainWindow):
 
         file_menu = self.menuBar().addMenu("&File")
 
-        open_folder_action = QAction("Open Folder...", self)
+        open_folder_action = QAction(
+            "Open Folder...",
+            self,
+        )
         open_folder_action.setShortcut("Ctrl+O")
-        open_folder_action.triggered.connect(self.open_folder)
+        open_folder_action.triggered.connect(
+            self.open_folder
+        )
 
         file_menu.addAction(open_folder_action)
 
@@ -76,19 +153,27 @@ class MainWindow(QMainWindow):
             return
 
         if not self.series:
-            self.image_label.setText("No DICOM series found")
+            self.image_label.setText(
+                "No DICOM series found"
+            )
             return
 
-        self.active_series = next(iter(self.series.values()))
+        self.active_series = next(
+            iter(self.series.values())
+        )
 
         if not self.active_series:
             self.image_label.setText("No images found")
             return
 
-        self.navigation.set_series(len(self.active_series))
+        self.navigation.set_series(
+            len(self.active_series)
+        )
 
         first_dataset = self.active_series[0]
-        self._initialize_window_level(first_dataset)
+        self._initialize_window_level(
+            first_dataset
+        )
 
         try:
             self.display_dataset(
@@ -104,9 +189,11 @@ class MainWindow(QMainWindow):
             )
 
     def _initialize_window_level(self, dataset):
-        """Initialize viewer window and level from a DICOM dataset."""
+        """Initialize viewer Window/Level from a DICOM dataset."""
 
-        pixel_array = dataset.pixel_array.astype(np.float32)
+        pixel_array = dataset.pixel_array.astype(
+            np.float32
+        )
 
         slope = float(
             getattr(dataset, "RescaleSlope", 1.0)
@@ -115,7 +202,9 @@ class MainWindow(QMainWindow):
             getattr(dataset, "RescaleIntercept", 0.0)
         )
 
-        pixel_array = pixel_array * slope + intercept
+        pixel_array = (
+            pixel_array * slope + intercept
+        )
 
         window_center = getattr(
             dataset,
@@ -133,14 +222,22 @@ class MainWindow(QMainWindow):
             and window_width is not None
         ):
             try:
-                window_center = float(window_center[0])
+                window_center = float(
+                    window_center[0]
+                )
             except (TypeError, IndexError):
-                window_center = float(window_center)
+                window_center = float(
+                    window_center
+                )
 
             try:
-                window_width = float(window_width[0])
+                window_width = float(
+                    window_width[0]
+                )
             except (TypeError, IndexError):
-                window_width = float(window_width)
+                window_width = float(
+                    window_width
+                )
 
         else:
             minimum = float(pixel_array.min())
@@ -158,6 +255,41 @@ class MainWindow(QMainWindow):
         self.window_center = window_center
         self.window_width = window_width
 
+    def adjust_window_level(
+        self,
+        delta_x,
+        delta_y,
+    ):
+        """Adjust Window/Level from mouse movement."""
+
+        if not self.active_series:
+            return
+
+        if (
+            self.window_center is None
+            or self.window_width is None
+        ):
+            return
+
+        sensitivity = 2.0
+
+        self.window_width = max(
+            1.0,
+            self.window_width
+            + delta_x * sensitivity,
+        )
+
+        self.window_center = (
+            self.window_center
+            - delta_y * sensitivity
+        )
+
+        dataset = self.active_series[
+            self.navigation.state.slice_index
+        ]
+
+        self.display_dataset(dataset)
+
     def wheelEvent(self, event):
         """Navigate through the active image series with the mouse wheel."""
 
@@ -172,7 +304,9 @@ class MainWindow(QMainWindow):
         # Wheel down moves forward through the series.
         steps = 1 if delta < 0 else -1
 
-        slice_index = self.navigation.move_slice(steps)
+        slice_index = self.navigation.move_slice(
+            steps
+        )
 
         self.display_dataset(
             self.active_series[slice_index]
@@ -183,7 +317,9 @@ class MainWindow(QMainWindow):
     def display_dataset(self, dataset):
         """Display one DICOM dataset as a grayscale image."""
 
-        pixel_array = dataset.pixel_array.astype(np.float32)
+        pixel_array = dataset.pixel_array.astype(
+            np.float32
+        )
 
         slope = float(
             getattr(dataset, "RescaleSlope", 1.0)
@@ -192,7 +328,9 @@ class MainWindow(QMainWindow):
             getattr(dataset, "RescaleIntercept", 0.0)
         )
 
-        pixel_array = pixel_array * slope + intercept
+        pixel_array = (
+            pixel_array * slope + intercept
+        )
 
         pixel_array = apply_window_level(
             pixel_array,
@@ -234,7 +372,9 @@ class MainWindow(QMainWindow):
         slice_number = (
             self.navigation.state.slice_index + 1
         )
-        slice_count = self.navigation.state.slice_count
+        slice_count = (
+            self.navigation.state.slice_count
+        )
 
         self.statusBar().showMessage(
             f"Slice {slice_number}/{slice_count}    "
