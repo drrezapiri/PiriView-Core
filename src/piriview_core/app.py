@@ -99,6 +99,8 @@ class MainWindow(QMainWindow):
         self.window_center = None
         self.window_width = None
 
+        self.zoom_factor = 1.0
+
         self.image_label = ImageLabel()
         self.image_label.setText("No study loaded")
         self.image_label.setAlignment(
@@ -169,6 +171,8 @@ class MainWindow(QMainWindow):
         self.navigation.set_series(
             len(self.active_series)
         )
+
+        self.zoom_factor = 1.0
 
         first_dataset = self.active_series[0]
         self._initialize_window_level(
@@ -284,6 +288,14 @@ class MainWindow(QMainWindow):
             - delta_y * sensitivity
         )
 
+        self._display_current_slice()
+
+    def _display_current_slice(self):
+        """Display the currently selected slice."""
+
+        if not self.active_series:
+            return
+
         dataset = self.active_series[
             self.navigation.state.slice_index
         ]
@@ -291,7 +303,7 @@ class MainWindow(QMainWindow):
         self.display_dataset(dataset)
 
     def wheelEvent(self, event):
-        """Navigate through the active image series with the mouse wheel."""
+        """Navigate slices or zoom with Ctrl + mouse wheel."""
 
         if not self.active_series:
             return
@@ -299,6 +311,25 @@ class MainWindow(QMainWindow):
         delta = event.angleDelta().y()
 
         if delta == 0:
+            return
+
+        if (
+            event.modifiers()
+            & Qt.KeyboardModifier.ControlModifier
+        ):
+            if delta > 0:
+                self.zoom_factor *= 1.15
+            else:
+                self.zoom_factor /= 1.15
+
+            self.zoom_factor = max(
+                0.25,
+                min(self.zoom_factor, 8.0),
+            )
+
+            self._display_current_slice()
+
+            event.accept()
             return
 
         # Wheel down moves forward through the series.
@@ -360,8 +391,36 @@ class MainWindow(QMainWindow):
 
         pixmap = QPixmap.fromImage(image)
 
+        available_width = max(
+            1,
+            self.image_label.width(),
+        )
+        available_height = max(
+            1,
+            self.image_label.height(),
+        )
+
+        fit_scale = min(
+            available_width / width,
+            available_height / height,
+        )
+
+        display_scale = (
+            fit_scale * self.zoom_factor
+        )
+
+        target_width = max(
+            1,
+            int(width * display_scale),
+        )
+        target_height = max(
+            1,
+            int(height * display_scale),
+        )
+
         pixmap = pixmap.scaled(
-            self.image_label.size(),
+            target_width,
+            target_height,
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
@@ -379,7 +438,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Slice {slice_number}/{slice_count}    "
             f"W: {self.window_width:.0f}    "
-            f"L: {self.window_center:.0f}"
+            f"L: {self.window_center:.0f}    "
+            f"Zoom: {self.zoom_factor * 100:.0f}%"
         )
 
 
