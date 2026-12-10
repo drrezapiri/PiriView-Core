@@ -24,14 +24,15 @@ Phase 1 — Basic viewer
 - [x] Reset zoom and pan
 - [x] Geometry-based slice ordering
 - [x] Basic automated regression tests
-Phase 2 — Advanced image visualization
-- [ ] DICOM series selection and switching
-- [ ] Shared 3D image volume representation
-- [ ] NIfTI image loading
-- [ ] Axial, coronal, and sagittal views
-- [ ] Synchronized multiplanar reconstruction (MPR)
-- [ ] Multi-viewport layout
-- [ ] Additional image geometry and display improvements as needed
+Phase 2 — Advanced image visualization (owner-approved correction, 10 December 2026)
+- [ ] Reproduce PiriView-Full v360 image-loading, visualization and navigation experience
+- [ ] Reuse Full Nav2 as the sole navigation authority in Core's independent modules
+- [ ] Unified DICOM, NIfTI and NRRD files/folders; series browser, metadata and thumbnails
+- [ ] Full imaging toolbar, layouts, assignment, slice controls, physical aspect and display styling
+- [ ] Per-cell W/L, PET display, zoom/pan, A/C/S, synchronization, crosshairs and locator lines
+- [ ] Preserve checkpoint, source-to-target mapping, parity inventory and proportionate verification
+- [ ] Owner review and acceptance before merging; no segmentation/statistics phase advancement
+See docs/FULL_IMAGING_PARITY.md for scope, dependencies and verification status.
 Phase 3 — Segmentation
 - [ ] Segmentation data representation
 - [ ] Segmentation import and export
@@ -57,19 +58,16 @@ Phase 6 — Integration and research readiness
 - [ ] Improve documentation, installation, and release packaging
 - [ ] Establish research validation appropriate to the intended use
 3. Current checkpoint and next task
-Baseline: main commit 91df85286c (navigation and window/level regression tests).
+Baseline: main commit 0d3ed7fc2c8e32921cc9c90efb42ef403ebaa8f6.
+Preserved remote checkpoint: checkpoint/pre-full-imaging-parity-20261210.
+Active branch: development/full-imaging-parity.
 
-The basic viewer is implemented. The repository contains 25 regression tests covering DICOM loading, slice ordering, navigation, and the current window/level calculation. The user confirmed completion of the viewer verification step; exact local test output has not been independently recorded here.
+The owner explicitly replaced the earlier one-item Phase 2 sequence with Full
+image-loading, visualization and navigation parity. Use drrezapiri/PiriView-Full
+as the donor, not PiriView-1.1. Only the authorized imaging subsystems may transfer.
+The current simplified Core UI is to be replaced, not incrementally redesigned.
+Implementation and verification details are maintained in docs/FULL_IMAGING_PARITY.md.
 
-Current focus: Phase 2 — Advanced image visualization.
-
-Next task: DICOM series selection.
-- Allow the user to select a series when a folder contains multiple DICOM series.
-- Show available identifying information and slice counts.
-- Switch the active series and initialize navigation, window/level, zoom, and pan appropriately.
-- Preserve the existing single-series loading workflow and viewer controls.
-- Verify the changed workflow with proportionate tests.
-After this task, return to the Phase 2 sequence. Do not start the remaining Phase 2 items in the same implementation step.
 4. Development and prioritization rules
 1. Read this roadmap and inspect the current Core repository before recommending the next task.
 2. Prioritize functional development. Each session should deliver a bounded, meaningful improvement or address a necessary prerequisite.
