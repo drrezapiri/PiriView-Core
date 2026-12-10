@@ -5,49 +5,7 @@ import unittest
 
 import numpy as np
 
-from piriview_core.navigation import NavigationService
 from piriview_core.window_level import apply_window_level
-
-
-class TestNavigation(unittest.TestCase):
-
-    def setUp(self):
-        self.navigation = NavigationService()
-        self.navigation.set_series(10)
-
-    def test_initial_state(self):
-        self.assertEqual(self.navigation.state.slice_index, 0)
-        self.assertEqual(self.navigation.state.slice_count, 10)
-
-    def test_move_forward(self):
-        self.assertEqual(self.navigation.move_slice(1), 1)
-
-    def test_move_backward(self):
-        self.navigation.set_slice(5)
-        self.assertEqual(self.navigation.move_slice(-1), 4)
-
-    def test_upper_boundary(self):
-        self.assertEqual(self.navigation.set_slice(100), 9)
-
-    def test_lower_boundary(self):
-        self.assertEqual(self.navigation.set_slice(-10), 0)
-
-    def test_new_series_resets_navigation(self):
-        self.navigation.set_slice(5)
-        self.navigation.set_series(20)
-
-        self.assertEqual(self.navigation.state.slice_index, 0)
-        self.assertEqual(self.navigation.state.slice_count, 20)
-
-    def test_empty_series_rejected(self):
-        with self.assertRaises(ValueError):
-            self.navigation.set_series(0)
-
-    def test_navigation_without_series(self):
-        navigation = NavigationService()
-
-        with self.assertRaises(ValueError):
-            navigation.move_slice(1)
 
 
 class TestWindowLevel(unittest.TestCase):

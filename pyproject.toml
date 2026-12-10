@@ -16,7 +16,9 @@ authors = [
 dependencies = [
     "PySide6>=6.7",
     "pydicom>=3.0.2",
-    "numpy>=2.0"
+    "numpy>=2.0",
+    "nibabel>=5.2",
+    "SimpleITK>=2.3"
 ]
 
 [project.urls]
@@ -25,3 +27,10 @@ Issues = "https://github.com/drrezapiri/PiriView-Core/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[project.scripts]
+piriview-core = "piriview_core.app:run"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+dicom-codecs = ["pylibjpeg>=2", "pylibjpeg-libjpeg>=2", "pylibjpeg-openjpeg>=2"]
