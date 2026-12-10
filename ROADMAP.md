@@ -26,12 +26,15 @@ Phase 1 — Basic viewer
 - [x] Basic automated regression tests
 Phase 2 — Advanced image visualization (owner-approved correction, 10 December 2026)
 - [ ] Reproduce PiriView-Full v360 image-loading, visualization and navigation experience
-- [ ] Reuse Full Nav2 as the sole navigation authority in Core's independent modules
-- [ ] Unified DICOM, NIfTI and NRRD files/folders; series browser, metadata and thumbnails
-- [ ] Full imaging toolbar, layouts, assignment, slice controls, physical aspect and display styling
-- [ ] Per-cell W/L, PET display, zoom/pan, A/C/S, synchronization, crosshairs and locator lines
-- [ ] Preserve checkpoint, source-to-target mapping, parity inventory and proportionate verification
+- [x] Reuse Full Nav2 as the sole navigation authority in Core's independent modules
+- [x] Unified DICOM, NIfTI and NRRD files/folders; series browser, metadata and thumbnails
+- [x] Full imaging toolbar, layouts, assignment, slice controls, physical aspect and display styling
+- [x] Per-cell W/L, PET display, zoom/pan, A/C/S, synchronization, crosshairs and locator lines
+- [x] Preserve checkpoint, source-to-target mapping, parity inventory and proportionate verification
 - [ ] Owner review and acceptance before merging; no segmentation/statistics phase advancement
+Implemented migration is on the development branch; complete-parity acceptance remains open.
+64 automated tests and 14 subtests pass; Linux offscreen GUI comparison completed.
+Legacy oblique and excluded-subsystem dependencies are listed explicitly.
 See docs/FULL_IMAGING_PARITY.md for scope, dependencies and verification status.
 Phase 3 — Segmentation
 - [ ] Segmentation data representation
@@ -83,7 +86,7 @@ Implementation and verification details are maintained in docs/FULL_IMAGING_PARI
 5. Deferred backlog
 - Formal v0.1.0 release preparation and version changes.
 - README and CHANGELOG consolidation at an appropriate checkpoint.
-- Expanded DICOM compatibility, including enhanced multiframe data, beyond the active viewer scope.
+- Expanded scanner/transfer-syntax compatibility beyond the tested synthetic enhanced-multiframe cases.
 - Broader graphical interface automation and release packaging.
 - Non-critical performance optimizations and cosmetic improvements.
 Review backlog items when they become necessary for an active feature or when the owner explicitly prioritizes them. They must not silently displace Phase 2.

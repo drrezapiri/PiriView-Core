@@ -110,3 +110,16 @@ def test_duplicate_paths_do_not_duplicate_frames(image_case):
     c,_,root=image_case;counts=[len(p) for p in c.repository.series.values()]
     candidate,errors=c.repository.prepare(discover([root,root]));assert not errors;c.commit_open(candidate,False)
     assert [len(p) for p in c.repository.series.values()]==counts
+
+
+def test_image_only_nifti_save_roundtrip_preserves_intensity_and_patient_geometry(image_case,tmp_path):
+    from piriview_core.imaging.export import save_nifti
+    import nibabel as nib
+    c,raw,_=image_case
+    path=tmp_path/'saved.nii.gz';save_nifti(c.imaging,0,str(path))
+    image=nib.load(path)
+    np.testing.assert_array_equal(np.asarray(image.dataobj),np.transpose(raw-1000,(2,1,0)))
+    np.testing.assert_allclose(image.affine,np.diag([-.75,-1.5,2.,1.]))
+    uid,volume,info=read_volume(str(path),'NIFTI')
+    np.testing.assert_array_equal(volume['volume'],raw-1000)
+    assert image.header.get_xyzt_units()[0]=='mm'

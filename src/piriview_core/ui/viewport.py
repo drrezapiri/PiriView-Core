@@ -128,18 +128,37 @@ class ViewportWidget(QWidget):
         self._paint_information(painter)
 
     def _paint_information(self, painter):
+        # Full render_inactive_collage_snapshot_v333_original corner placement,
+        # now used consistently for active and inactive Nav2 cells.
         repo = self.controller.repository
         info = repo.info[repo.uid(self.state.series_index)]
-        context = self.controller.navigation.context(self.cell_id)
-        patient = info.get('patient_name', '')
-        patient_id = info.get('patient_id', '')
-        title = f"{patient}  {patient_id}\n{info.get('description','')}  •  {info.get('modality','')}"
-        painter.setFont(QFont('Segoe UI', 8))
-        painter.setPen(QColor(230,230,230))
-        painter.drawText(self.rect().adjusted(8,8,-8,-8), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft, title)
-        display = f"Min {self.state.pet_min:.3g}  Max {self.state.pet_max:.3g}" if self.controller.is_pet(self.cell_id) else f"W {self.state.window_width:.0f}  L {self.state.window_center:.0f}"
-        text = f"{self.state.orientation.capitalize()}  {self.state.slice_index+1}/{self.controller.count(self.cell_id)}   {display}   {self.state.zoom*100:.0f}%"
-        painter.drawText(self.rect().adjusted(8,8,-8,-8), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft, text)
+        patient_name = info.get('patient_name', '—').replace('^', ' ')
+        patient_id = info.get('patient_id', '—')
+        description = info.get('description', '')
+        count = self.controller.count(self.cell_id)
+        lines = [f'{self.state.slice_index+1} / {max(1, count)}']
+        ds = self.frame.dataset
+        try:
+            thickness = abs(float(getattr(ds, 'SliceThickness')))
+            if np.isfinite(thickness) and thickness > 0:
+                lines.append(f'Thickness {thickness:.2f} mm')
+        except (ValueError, TypeError, AttributeError):
+            pass
+        try:
+            planes = self.controller.imaging.planes(self.state.series_index, self.state.orientation)
+            if len(planes) > 1:
+                step = abs(float(np.dot(np.array(planes[1].patient_point)-planes[0].patient_point, planes[0].normal)))
+                lines.append(f'Spacing {step:.2f} mm')
+        except (ValueError, RuntimeError, IndexError):
+            pass
+        display = f'{self.state.pet_min:.3g} – {self.state.pet_max:.3g}' if self.controller.is_pet(self.cell_id) else f'WL {self.state.window_center:.0f} / WW {self.state.window_width:.0f}'
+        painter.setPen(QColor(235,240,246))
+        font = painter.font(); font.setPointSize(8); painter.setFont(font)
+        margin, width, height = 8, self.width(), self.height()
+        painter.drawText(QRect(margin,margin,max(1,width//2-margin),42), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, f'{patient_name}\nID {patient_id}')
+        painter.drawText(QRect(width//2,margin,max(1,width//2-margin),64), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop, '\n'.join(lines))
+        painter.drawText(QRect(margin,height-30,max(1,width//2),22), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, f'{description}  •  {self.state.orientation.capitalize()}')
+        painter.drawText(QRect(width//2,height-30,max(1,width//2-margin),22), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, display)
 
     def mousePressEvent(self, event):
         self.setFocus()

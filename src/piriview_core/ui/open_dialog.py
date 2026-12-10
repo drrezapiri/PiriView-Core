@@ -69,7 +69,10 @@ class OpenWorkflow:
             candidate,errors=self.controller.repository.prepare(plan,update,progress.wasCanceled)
             if progress.wasCanceled():return False
             progress.close()
+            was_empty=not self.controller.repository.series
             loaded=self.controller.commit_open(candidate,mode=='replace')
+            if loaded and (was_empty or mode=='replace'):
+                self.restore_collage_workspace_state()
             if errors:QMessageBox.warning(self,'Open Completed with Warnings' if loaded else 'Open Failed','\n'.join(errors[:16]))
             self.statusBar().showMessage('Open completed' if loaded else 'No images were selected for loading.',8000)
             return loaded

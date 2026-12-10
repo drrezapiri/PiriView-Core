@@ -49,9 +49,67 @@ class DisplayControls:
         if hasattr(self,'view_palette'):self.sync_controls()
 
     def show_advanced_view_settings_dialog(self):
-        self.view_scroll.setVisible(True)
-        self.main_workstation_splitter.setSizes([200,1000,320])
-        self.view_scroll.ensureWidgetVisible(self.view_palette.pet_display_group if self.controller.is_pet(self.controller.active_cell_id()) else self.view_palette)
+        """Full v360's on-demand PET dialog, bound to its originating Nav2 cell."""
+        cell = self.controller.active_cell_id()
+        if not self.controller.is_pet(cell):
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Advanced View Settings')
+        dialog.setModal(False)
+        dialog.setMinimumWidth(360)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
+        group = QGroupBox('PET Display')
+        pet_layout = QVBoxLayout(group)
+        pet_layout.addWidget(QLabel('PET source: Reference'))
+        row = QHBoxLayout()
+        row.addWidget(QLabel('Color map'))
+        color = QComboBox()
+        color.addItems(['Hot', 'Rainbow', 'Viridis', 'Green', 'Magenta', 'Grayscale'])
+        context = self.controller.navigation.context(cell)
+        color.setCurrentText(context.get('pet_colormap', 'Hot'))
+        row.addWidget(color, 1)
+        pet_layout.addLayout(row)
+        row = QHBoxLayout()
+        low, high = QDoubleSpinBox(), QDoubleSpinBox()
+        for spin in (low, high):
+            spin.setRange(-1e12, 1e12)
+            spin.setDecimals(3)
+            spin.setKeyboardTracking(False)
+        state = self.controller.navigation.state(cell)
+        low.setValue(state.pet_min)
+        high.setValue(state.pet_max)
+        row.addWidget(QLabel('Min')); row.addWidget(low, 1)
+        row.addWidget(QLabel('Max')); row.addWidget(high, 1)
+        pet_layout.addLayout(row)
+        auto = QPushButton('Auto Range')
+        pet_layout.addWidget(auto)
+        original_uid = self.controller.repository.uid(state.series_index)
+
+        def valid():
+            state = self.controller.navigation.state(cell)
+            return self.controller.is_pet(cell) and self.controller.repository.uid(state.series_index) == original_uid
+
+        def apply_range():
+            if valid() and low.value() < high.value():
+                self.controller.pet_range(cell, low.value(), high.value())
+
+        def auto_range():
+            if valid():
+                self.controller.auto_window(cell)
+                state = self.controller.navigation.state(cell)
+                low.setValue(state.pet_min); high.setValue(state.pet_max)
+
+        color.currentTextChanged.connect(lambda value: self.controller.display(cell, pet_colormap=value) if valid() else None)
+        low.editingFinished.connect(apply_range)
+        high.editingFinished.connect(apply_range)
+        auto.clicked.connect(auto_range)
+        layout.addWidget(group)
+        close = QPushButton('Close'); close.clicked.connect(dialog.close)
+        layout.addWidget(close)
+        self._advanced_view_settings_dialog = dialog
+        dialog.show()
 
     def unsupported_oblique(self,*args):
         self.statusBar().showMessage('Oblique is disabled in the reference Full v360 Nav2 viewer.',6000)

@@ -20,6 +20,11 @@ def pet_colormap_rgb(gray, color_map):
         g = np.clip(3.0 * x - 1.0, 0.0, 1.0)
         b = np.clip(3.0 * x - 2.0, 0.0, 1.0)
         return _rgb(r, g, b)
+    # Full get_fusion_colormap_lut is also used for reference PET display.
+    if key == 'green':
+        return _rgb(0.15*x, x, 0.15*x)
+    if key == 'magenta':
+        return _rgb(x, 0.1*x, x)
     if key in {'cool', 'coolmap'}:
         return _rgb(x, 1.0 - x, np.ones_like(x))
     if key in {'rainbow', 'jet', 'spectrum', 'spectral'}:

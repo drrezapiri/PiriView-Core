@@ -11,16 +11,18 @@ from .viewport import ViewportWidget
 from .open_dialog import OpenWorkflow
 from .display_controls import DisplayControls,PRESETS
 from .splitter_controls import SplitterControls
+from .workspace_state import WorkspaceState
+from .save_dialog import SaveWorkflow
 from ..application.controller import ViewerController
 
 
-class MainWindow(QMainWindow,OpenWorkflow,DisplayControls,SeriesBrowserPresentation,SplitterControls):
-    def __init__(self):
+class MainWindow(QMainWindow,OpenWorkflow,SaveWorkflow,DisplayControls,SeriesBrowserPresentation,SplitterControls,WorkspaceState):
+    def __init__(self, settings=None):
         super().__init__()
         self.controller=ViewerController()
         self.setWindowTitle('PiriView Core');self.resize(1400,850)
         self.setWindowIcon(create_medical_imaging_app_icon())
-        self.app_settings=QSettings('PiriView','PiriView-Core')
+        self.app_settings=settings if settings is not None else QSettings('PiriView','PiriView-Core')
         self.projection_mode='single';self.projection_thickness_mm=10.0
         self.oblique_interactive_enabled=False;self.oblique_base_plane='axial'
         self.oblique_horizontal_tilt=0.;self.oblique_vertical_tilt=0.
@@ -65,7 +67,9 @@ class MainWindow(QMainWindow,OpenWorkflow,DisplayControls,SeriesBrowserPresentat
         central=QWidget();central.setObjectName('WorkstationCentral')
         outer=QVBoxLayout(central);outer.setContentsMargins(4,4,4,4);outer.addWidget(self.main_workstation_splitter)
         self.setCentralWidget(central)
-        self.main_workstation_splitter.setSizes([200,1200,320])
+        # Full's default right palette contains excluded analysis tools. Keep
+        # its existing imaging-only palette available, initially collapsed.
+        self.main_workstation_splitter.setSizes([200,1200,0])
         self._install_main_workstation_side_toggle_buttons()
         self.main_workstation_splitter.splitterMoved.connect(self._update_main_workstation_side_toggle_buttons)
         self.main_workstation_splitter.splitterMoved.connect(self.save_main_workstation_splitter_state)
@@ -74,6 +78,9 @@ class MainWindow(QMainWindow,OpenWorkflow,DisplayControls,SeriesBrowserPresentat
         self._build_layout(1)
         self.controller.subscribe(self._refresh)
         self._building=False
+        saved_count=int(self.app_settings.value('ui/collage/layout_count',2))
+        self.viewport_layout_combo.setCurrentIndex(max(0,self.viewport_layout_combo.findData(saved_count)))
+        self.viewport_collage_button.setChecked(bool(self.app_settings.value('ui/collage/enabled',False,type=bool)))
         self.set_dark_ui_enabled(bool(self.app_settings.value('appearance/dark_ui',False,type=bool)))
         self._refresh(set(),False)
         self.statusBar().addPermanentWidget(self.slice_label)
@@ -89,12 +96,31 @@ class MainWindow(QMainWindow,OpenWorkflow,DisplayControls,SeriesBrowserPresentat
             if shortcut:action.setShortcut(shortcut)
             action.triggered.connect(callback);file.addAction(action)
         file.addSeparator()
+        save_as=file.addMenu('Save As')
+        action=QAction('Image...',self);action.triggered.connect(self.save_image_unified);save_as.addAction(action)
+        file.addSeparator()
         action=QAction('Exit',self);action.setShortcut('Ctrl+Q');action.triggered.connect(self.close);file.addAction(action)
         view=self.menuBar().addMenu('&View')
+        planes=view.addMenu('Plane')
+        for label in ('Axial','Coronal','Sagittal','Oblique / Custom MPR'):
+            action=QAction(label,self);action.setEnabled(not label.startswith('Oblique'))
+            action.triggered.connect(lambda checked=False,label=label:self.nav2_v347_orientation_combo_changed(label))
+            planes.addAction(action)
+        view.addSeparator()
+        presets=view.addMenu('Window / Level Presets')
+        for label,preset in [('Auto',None),('Lung',(1500,-600)),('Mediastinum',(350,40)),('Bone',(2000,300))]:
+            action=QAction(label,self)
+            action.triggered.connect(lambda checked=False,preset=preset:self.controller.auto_window(self.controller.active_cell_id()) if preset is None else self.controller.window_level(self.controller.active_cell_id(),*preset))
+            presets.addAction(action)
+        view.addSeparator()
+        for label,callback in [('Zoom In',self.zoom_active_image),('Zoom Out',self.zoom_out_active_image)]:
+            action=QAction(label,self);action.triggered.connect(callback);view.addAction(action)
         self.dark_action=QAction('Dark UI',self);self.dark_action.setCheckable(True);self.dark_action.toggled.connect(self.set_dark_ui_enabled);view.addAction(self.dark_action)
         reset=QAction('Reset View',self);reset.setShortcut('Ctrl+0');reset.triggered.connect(self.reset_active_image_view);view.addAction(reset)
-        for label,callback in [('Studies / Series',lambda:self.series_panel.setVisible(not self.series_panel.isVisible())),('View Tools',lambda:self.view_scroll.setVisible(not self.view_scroll.isVisible()))]:
+        for label,callback in [('Studies / Series',lambda:self._toggle_main_workstation_side_panel(0)),('View Tools',lambda:self._toggle_main_workstation_side_panel(2))]:
             action=QAction(label,self);action.triggered.connect(callback);view.addAction(action)
+        tools=self.menuBar().addMenu('&Tools');action=QAction('Window / Level Tool',self)
+        action.triggered.connect(lambda checked=False:self.set_tool_mode('wl'));tools.addAction(action)
         help_menu=self.menuBar().addMenu('&Help');action=QAction('Navigation Controls',self)
         action.triggered.connect(lambda:QMessageBox.information(self,'Navigation Controls','Wheel: scroll hovered viewport\nLeft drag: Window / Level, or linked crosshair when enabled\nRight / middle drag: pan\nCtrl + wheel: zoom selected viewport\nArrows / Page Up / Page Down: slice\nR: fit; + / −: zoom\nDouble-click: maximize / restore viewport\nClick a series or drag it to the selected viewport.'))
         help_menu.addAction(action)
@@ -117,7 +143,11 @@ class MainWindow(QMainWindow,OpenWorkflow,DisplayControls,SeriesBrowserPresentat
         self.open_button=QPushButton();self.open_button.setObjectName('SeriesActionButton');self.open_button.setProperty('primary',True);self.open_button.setProperty('compact',True)
         self.open_button.setIcon(create_viewport_control_icon('open',20));self.open_button.setIconSize(QSize(20,20));self.open_button.setFixedSize(36,36)
         self.open_button.setAccessibleName('Open File');self.open_button.setToolTip('Open File (Ctrl+O). Use File > Open Directory for folders.')
-        self.open_button.clicked.connect(self.open_file_unified);row.addWidget(self.open_button);row.addStretch(1);layout.addLayout(row)
+        self.open_button.clicked.connect(self.open_file_unified);row.addWidget(self.open_button)
+        self.save_image_button=QPushButton();self.save_image_button.setObjectName('SeriesActionButton');self.save_image_button.setProperty('compact',True)
+        self.save_image_button.setIcon(create_viewport_control_icon('export',20));self.save_image_button.setIconSize(QSize(20,20));self.save_image_button.setFixedSize(36,36)
+        self.save_image_button.setAccessibleName('Save Image');self.save_image_button.setToolTip('Save Image');self.save_image_button.clicked.connect(self.save_image_unified)
+        row.addWidget(self.save_image_button);row.addStretch(1);layout.addLayout(row)
 
     def _palette_primitives(self):
         self.window_group=QGroupBox('Window / Level');layout=QVBoxLayout(self.window_group);layout.setContentsMargins(6,8,6,6);layout.setSpacing(5)
@@ -201,10 +231,11 @@ class MainWindow(QMainWindow,OpenWorkflow,DisplayControls,SeriesBrowserPresentat
         close=QPushButton('Close');close.clicked.connect(dialog.accept);layout.addWidget(close);dialog.exec()
 
     def toggle_collage_mode(self,enabled):
+        self.save_collage_splitter_sizes()
         count=int(self.viewport_layout_combo.currentData() or 2) if enabled else 1
         if not enabled:
             active=self.controller.active_cell_id()
-            if active!=0:self.controller.navigation.swap_cells(0,active)
+            if active!=0:self.controller.swap(0,active)
             self.controller.navigation.select_cell(0)
         for widget in (self.viewport_layout_combo,self.viewport_crosshair_button,self.viewport_plane_locator_button):widget.setVisible(enabled)
         self.maximized_cell=None;self._build_layout(count);self.controller.set_layout(count)
@@ -231,6 +262,7 @@ class MainWindow(QMainWindow,OpenWorkflow,DisplayControls,SeriesBrowserPresentat
         else:root=split(Qt.Orientation.Vertical,[split(Qt.Orientation.Horizontal,f[:2]),split(Qt.Orientation.Horizontal,f[2:4])])
         self.collage_layout.addWidget(root,1)
         for frame in f[:count]:frame.show()
+        self.restore_collage_splitter_sizes(count)
 
     def toggle_maximized(self,cell):
         if self.maximized_cell is not None:
@@ -261,6 +293,7 @@ class MainWindow(QMainWindow,OpenWorkflow,DisplayControls,SeriesBrowserPresentat
         else:super().keyPressEvent(event)
 
     def closeEvent(self,event):
+        self.save_collage_workspace_state()
         self.app_settings.setValue('ui/main_workstation_splitter_state',self.main_workstation_splitter.saveState())
         self.app_settings.setValue('ui/collage/layout_count',self.viewport_layout_combo.currentData())
         self.app_settings.sync()
