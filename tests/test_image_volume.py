@@ -1,35 +1,3 @@
-"""Focused tests for shared image data and physical stack geometry."""
-
-import importlib.util
-import math
-from types import SimpleNamespace
-import unittest
-from unittest.mock import patch
-
-import numpy as np
-
-from piriview_core.image_volume import ImageVolume, volume_from_dicom_series
-
-
-def make_slice(position=(0, 0, 0), *, pixels=None, slope=1, intercept=0,
-               orientation=(1, 0, 0, 0, 1, 0), spacing=(2, 0.5),
-               uid="series-A", frame="frame-A", polarity="MONOCHROME2"):
-    if pixels is None:
-        pixels = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int16)
-    return SimpleNamespace(
-        stored=pixels,
-        RescaleSlope=slope,
-        RescaleIntercept=intercept,
-        ImageOrientationPatient=orientation,
-        ImagePositionPatient=position,
-        PixelSpacing=spacing,
-        SeriesInstanceUID=uid,
-        FrameOfReferenceUID=frame,
-        Modality="CT",
-        PhotometricInterpretation=polarity,
-    )
-
-
 class TestImageVolume(unittest.TestCase):
     def setUp(self):
         decoder = patch(
@@ -94,3 +62,70 @@ class TestImageVolume(unittest.TestCase):
     def test_irregular_and_duplicate_positions(self):
         for z_positions in ([0, 2, 5], [0, 0, 3], [0, 3, 2]):
             with self.subTest(z_positions=z_positions):
+                volume = volume_from_dicom_series([
+                    make_slice((0, 0, z)) for z in z_positions
+                ])
+                self.assertIsNone(volume.affine_lps)
+
+    def test_conflicting_geometry(self):
+        for second in (
+            make_slice((0, 0, 3), spacing=(2, 1)),
+            make_slice((0, 0, 3), orientation=(0, 1, 0, -1, 0, 0)),
+            make_slice((0, 0, 3), frame="frame-B"),
+        ):
+            with self.subTest(second=second):
+                self.assertIsNone(volume_from_dicom_series([make_slice(), second]).affine_lps)
+
+    def test_incompatible_stacks_rejected(self):
+        for second in (
+            make_slice((0, 0, 3), pixels=np.zeros((3, 3))),
+            make_slice((0, 0, 3), uid="series-B"),
+            make_slice((0, 0, 3), polarity="MONOCHROME1"),
+            make_slice((0, 0, 3), slope=0),
+        ):
+            with self.subTest(second=second), self.assertRaises(ValueError):
+                volume_from_dicom_series([make_slice(), second])
+        with self.assertRaises(ValueError):
+            volume_from_dicom_series([])
+
+    def test_invalid_volume_array_or_affine(self):
+        with self.assertRaises(ValueError):
+            ImageVolume(np.zeros((2, 2), dtype=np.float32))
+        with self.assertRaises(ValueError):
+            ImageVolume(np.zeros((2, 2, 2), dtype=np.float32), np.zeros((4, 4)))
+
+
+@unittest.skipUnless(importlib.util.find_spec("pydicom"), "pydicom not installed")
+class TestDicomVolumeDecode(unittest.TestCase):
+    def test_actual_uncompressed_dicom_pixel_decode(self):
+        from pydicom.dataset import Dataset, FileMetaDataset
+        from pydicom.uid import ExplicitVRLittleEndian
+
+        datasets = []
+        for z, intercept in ((0, -1000), (2, -500)):
+            ds = Dataset()
+            ds.file_meta = FileMetaDataset()
+            ds.file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
+            ds.Rows = 2
+            ds.Columns = 3
+            ds.SamplesPerPixel = 1
+            ds.PhotometricInterpretation = "MONOCHROME2"
+            ds.BitsAllocated = 16
+            ds.BitsStored = 16
+            ds.HighBit = 15
+            ds.PixelRepresentation = 0
+            ds.PixelData = np.arange(6, dtype="<u2").tobytes()
+            ds.RescaleSlope = 2
+            ds.RescaleIntercept = intercept
+            ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]
+            ds.ImagePositionPatient = [0, 0, z]
+            ds.PixelSpacing = [2, 0.5]
+            datasets.append(ds)
+        volume = volume_from_dicom_series(datasets)
+        np.testing.assert_array_equal(volume.native_slice(0), np.arange(6).reshape(2, 3)*2-1000)
+        np.testing.assert_array_equal(volume.native_slice(1), np.arange(6).reshape(2, 3)*2-500)
+        self.assertEqual(volume.spacing_xyz, (0.5, 2.0, 2.0))
+
+
+if __name__ == "__main__":
+    unittest.main()
