@@ -1,115 +1,95 @@
-                window_width = float(window_width[0])
-            except (TypeError, IndexError):
-                window_width = float(window_width)
-        else:
-            minimum = float(pixel_array.min())
-            maximum = float(pixel_array.max())
-            window_center = (minimum + maximum) / 2.0
-            window_width = max(maximum - minimum, 1.0)
+"""Main application window for PiriView Core."""
 
-        self.window_center = window_center
-        self.window_width = window_width
+import sys
 
-    def adjust_window_level(self, delta_x, delta_y):
-        """Adjust Window/Level from mouse movement."""
+import numpy as np
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QAction, QImage, QPainter
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QFileDialog,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+)
 
-        if not self.active_series:
-            return
+from piriview_core.dicom_loader import load_dicom_series
+from piriview_core.navigation import NavigationService
+from piriview_core.window_level import apply_window_level
 
-        sensitivity = 2.0
-        self.window_width = max(
-            1.0, self.window_width + delta_x * sensitivity
-        )
-        self.window_center -= delta_y * sensitivity
-        self._display_current_slice()
+
+class ImageLabel(QLabel):
+    """Image viewport with Window/Level, zoom and pan."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.window_level_callback = None
+        self.zoom_factor = 1.0
+        self.pan_x = 0.0
+        self.pan_y = 0.0
+
+        self._image = QImage()
+        self._drag_button = None
+        self._last_mouse_position = None
+
+    def set_image(self, image):
+        """Store the source image and redraw the viewport."""
+
+        self._image = image
+        self.setText("")
+        self.update()
+
+    def clear_image(self, message):
+        """Remove the current image and show a message."""
+
+        self._image = QImage()
+        self.setText(message)
+        self.reset_view()
 
     def reset_view(self):
-        """Reset zoom and pan without changing Window/Level."""
+        """Restore fit-to-window zoom and centered position."""
 
-        self.image_label.reset_view()
-        self._update_status()
+        self.zoom_factor = 1.0
+        self.pan_x = 0.0
+        self.pan_y = 0.0
+        self._drag_button = None
+        self._last_mouse_position = None
+        self.update()
 
-    def _display_current_slice(self):
-        """Display the currently selected slice."""
+    def adjust_zoom(self, delta):
+        """Change zoom without modifying the source image."""
 
-        if self.active_series:
-            dataset = self.active_series[self.navigation.state.slice_index]
-            self.display_dataset(dataset)
-
-    def wheelEvent(self, event):
-        """Navigate slices or zoom with Ctrl + mouse wheel."""
-
-        if not self.active_series:
-            return
-
-        delta = event.angleDelta().y()
-        if delta == 0:
-            return
-
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            self.image_label.adjust_zoom(delta)
-            self._update_status()
+        if delta > 0:
+            self.zoom_factor *= 1.15
         else:
-            steps = 1 if delta < 0 else -1
-            self.navigation.move_slice(steps)
-            self._display_current_slice()
+            self.zoom_factor /= 1.15
 
-        event.accept()
-
-    def display_dataset(self, dataset):
-        """Convert one DICOM dataset into a grayscale image."""
-
-        pixel_array = dataset.pixel_array.astype(np.float32)
-        slope = float(getattr(dataset, "RescaleSlope", 1.0))
-        intercept = float(getattr(dataset, "RescaleIntercept", 0.0))
-        pixel_array = pixel_array * slope + intercept
-
-        pixel_array = apply_window_level(
-            pixel_array, self.window_center, self.window_width
+        self.zoom_factor = max(
+            0.25, min(self.zoom_factor, 8.0)
         )
+        self.update()
 
-        if getattr(dataset, "PhotometricInterpretation", "") == "MONOCHROME1":
-            pixel_array = 255 - pixel_array
+    def paintEvent(self, event):
+        """Draw the image inside a fixed-size viewport."""
 
-        height, width = pixel_array.shape
-
-        image = QImage(
-            pixel_array.data,
-            width,
-            height,
-            pixel_array.strides[0],
-            QImage.Format.Format_Grayscale8,
-        ).copy()
-
-        self.image_label.set_image(image)
-        self._update_status()
-
-    def _update_status(self):
-        """Show the current slice, Window/Level and zoom."""
-
-        if not self.active_series:
+        if self._image.isNull():
+            super().paintEvent(event)
             return
 
-        slice_number = self.navigation.state.slice_index + 1
-        slice_count = self.navigation.state.slice_count
-        zoom = self.image_label.zoom_factor * 100
-
-        self.statusBar().showMessage(
-            f"Slice {slice_number}/{slice_count}    "
-            f"W: {self.window_width:.0f}    "
-            f"L: {self.window_center:.0f}    "
-            f"Zoom: {zoom:.0f}%"
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), Qt.GlobalColor.black)
+        painter.setRenderHint(
+            QPainter.RenderHint.SmoothPixmapTransform
         )
 
+        area = self.contentsRect()
+        width = self._image.width()
+        height = self._image.height()
 
-def run():
-    """Start the PiriView Core application."""
-
-    app = QApplication(sys.argv)
-    window = MainWindow()
-    window.show()
-    return app.exec()
-
-
-if __name__ == "__main__":
-    raise SystemExit(run())
+        fit_scale = min(
+            area.width() / width,
+            area.height() / height,
+        )
+        scale = fit_scale * self.zoom_factor
