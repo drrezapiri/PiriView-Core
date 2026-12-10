@@ -1,3 +1,35 @@
+"""Regression tests for DICOM loading and slice ordering."""
+
+import math
+import tempfile
+import unittest
+from pathlib import Path
+
+from pydicom.dataset import Dataset, FileDataset, FileMetaDataset
+from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
+
+from piriview_core.dicom_loader import _sort_series, load_dicom_series
+
+
+AXIAL = [1, 0, 0, 0, 1, 0]
+CORONAL = [1, 0, 0, 0, 0, -1]
+SAGITTAL = [0, 1, 0, 0, 0, 1]
+
+
+def make_slice(instance, position=None, orientation=AXIAL):
+    """Create a synthetic slice with the requested geometry."""
+    dataset = Dataset()
+    dataset.InstanceNumber = instance
+    if position is not None:
+        dataset.ImagePositionPatient = position
+    if orientation is not None:
+        dataset.ImageOrientationPatient = orientation
+    return dataset
+
+
+def write_slice(path, series_uid, instance, z):
+    """Write a small, uncompressed synthetic CT DICOM file."""
+    sop_uid = generate_uid()
     meta = FileMetaDataset()
     meta.MediaStorageSOPClassUID = CTImageStorage
     meta.MediaStorageSOPInstanceUID = sop_uid
