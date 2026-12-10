@@ -1,3 +1,35 @@
+"""Focused tests for shared image data and physical stack geometry."""
+
+import importlib.util
+import math
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from piriview_core.image_volume import ImageVolume, volume_from_dicom_series
+
+
+def make_slice(position=(0, 0, 0), *, pixels=None, slope=1, intercept=0,
+               orientation=(1, 0, 0, 0, 1, 0), spacing=(2, 0.5),
+               uid="series-A", frame="frame-A", polarity="MONOCHROME2"):
+    if pixels is None:
+        pixels = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int16)
+    return SimpleNamespace(
+        stored=pixels,
+        RescaleSlope=slope,
+        RescaleIntercept=intercept,
+        ImageOrientationPatient=orientation,
+        ImagePositionPatient=position,
+        PixelSpacing=spacing,
+        SeriesInstanceUID=uid,
+        FrameOfReferenceUID=frame,
+        Modality="CT",
+        PhotometricInterpretation=polarity,
+    )
+
+
 class TestImageVolume(unittest.TestCase):
     def setUp(self):
         decoder = patch(
